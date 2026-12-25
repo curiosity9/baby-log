@@ -1,0 +1,43 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Baby log checks</title><style>body{font:15px system-ui}iframe{width:375px;height:760px;border:0;float:right}</style>
+<iframe id="f"></iframe><h1 id="sum">Running</h1><ol id="out"></ol><script type="module">
+// Drives the real app with a pretend microphone, in separate test storage.
+const f = document.getElementById('f'), K = 'babylog-test', wait = ms => new Promise(r => setTimeout(r, ms)); let bad = 0, n = 0;
+const ok = (name, c, info = '') => { n++; if (!c) bad++; out.append(Object.assign(document.createElement('li'), { textContent: (c ? 'pass ' : 'FAIL ') + name + (c ? '' : ' :: ' + info) })); };
+const open = async (hash = '') => { f.src = 'about:blank'; await wait(60); f.src = '../index.html?test' + hash; await new Promise(r => f.onload = r); await wait(80); };
+const $ = id => f.contentDocument.getElementById(id), rep = () => $('reply').textContent, st = () => JSON.parse(localStorage.getItem(K)) || { log: [] };
+const fake = (plan) => { f.contentWindow.SpeechRecognition = f.contentWindow.webkitSpeechRecognition = class { start() { const p = plan.shift(); if (!p) return; setTimeout(() => p.error ? (this.onerror({ error: p.error }), this.onend?.()) : this.onresult({ results: [[{ transcript: p.say }]] }), 30); } stop() { this.onend?.(); } abort() {} }; };
+const speak = async s => { fake([{ say: s }]); $('mic').click(); await wait(1750); };
+const type = async s => { $('say').value = s; $('typed').requestSubmit(); await wait(30); };
+localStorage.removeItem(K); await open();
+ok('empty start', $('log').textContent.includes('Nothing logged'));
+await speak('she ate four ounces'); ok('spoken feed saved', st().log[0]?.amount === 4, JSON.stringify(st()));
+await speak('she fell asleep 20 minutes ago'); ok('asleep shown', $('now').textContent.includes('Asleep20 min'), $('now').textContent);
+await speak('she woke up'); ok('wake closes sleep', st().log.find(e => e.type === 'sleep').end > 0);
+await speak('she woke up'); ok('wake without sleep offers fix', rep().includes('Add that sleep'), rep());
+$('openSet').click(); $('dogN').value = 'Max'; $('addMed').click(); $('meds').lastChild.children[0].value = 'Apoquel'; $('meds').lastChild.children[1].value = '12'; $('setDone').click(); await wait(50);
+await speak('gave Max his pill'); ok('dose saved', st().log.some(e => e.med === 'Apoquel'), rep());
+await speak('gave the dog his medicine'); ok('second dose warns', rep().includes('Check this'), rep());
+[...$('reply').querySelectorAll('button')].find(b => b.textContent === 'Undo').click(); ok('undo removes it', st().log.filter(e => e.type === 'med').length === 1);
+const c = st().log.length; await speak("she didn't eat"); ok('negative not logged', st().log.length === c, rep());
+await type('when did she last eat'); ok('question answered, not logged', rep().includes('ate, 4 oz') && st().log.length === c, rep());
+fake([{ error: 'not-allowed' }]); $('mic').click(); await wait(80); ok('blocked mic explained', rep().includes('blocked') && !$('mic').classList.contains('on'), rep());
+await open('#say=' + encodeURIComponent('she ate 2 ounces')); ok('Siri link logs once', st().log.length === c + 1, rep()); ok('Siri link cleared', !f.contentWindow.location.hash);
+f.contentWindow.location.reload(); await wait(400); ok('refresh keeps history, no repeat', st().log.length === c + 1 && $('log').textContent.includes('Apoquel'));
+fake([{ say: 'she ate dinner at the table' }, { say: 'baby log she ate 5 ounces' }]); $('hands').checked = true; $('hands').onchange({ target: $('hands') }); await wait(4300);
+ok('hands-free needs the phrase', st().log.length === c + 2 && st().log.at(-1).amount === 5, rep()); $('mic').click(); ok('hands-free off', !$('hands').checked);
+const haul = async (id, to) => { const b = $(id), r = b.getBoundingClientRect(), t = $(to).getBoundingClientRect(), P = f.contentWindow.PointerEvent, go = (n, x, y) => b.dispatchEvent(new P(n, { bubbles: true, pointerId: 1, clientX: x, clientY: y })); go('pointerdown', r.x + 20, r.y + 20); go('pointermove', r.x + 40, r.y - 30); go('pointermove', t.x + t.width / 2, t.y + t.height / 2); go('pointerup', t.x + t.width / 2, t.y + t.height / 2); await wait(20); };
+const tap = t => [...$('reply').querySelectorAll('button')].find(b => b.textContent === t).click(), keep = localStorage.getItem(K), size = () => st().log.length;
+let z = size(); fake([{ say: 'twenty minutes ago four ounces' }]); await haul('i_feed', 'babyT'); ok('bottle asks', rep().includes('eat just now?') && size() === z, rep()); const seen = q => f.contentWindow.getComputedStyle($('scene').querySelector(q)).opacity === '1'; ok('baby drinks', seen('#milk') && seen('.wide') && !seen('.smile'));
+await wait(1750); ok('spoken answer logs time and amount', size() === z + 1 && st().log.at(-1).amount === 4 && Math.abs(Date.now() - st().log.at(-1).at - 12e5) < 9e3, rep());
+z = size(); fake([]); await haul('i_med', 'babyT'); ok('dog pill refused for baby', rep().includes('is for Max') && size() === z, rep());
+await haul('i_med', 'dogT'); tap('Yes, now'); ok('pill on dog logs', size() === z + 1 && st().log.at(-1).type === 'med', rep());
+await haul('i_sleep', 'babyT'); tap('15 min ago'); ok('blanket logs sleep', st().log.at(-1).type === 'sleep' && seen('.shut') && !!$('i_wake'), rep());
+fake([{ say: 'yes' }]); await haul('i_wake', 'babyT'); await wait(1750); ok('spoken yes wakes baby', st().log.at(-1).end > 0 && !$('scene').classList.contains('asleep'), rep());
+z = size(); fake([{ say: 'no' }]); $('i_feed').click(); await wait(1750); ok('spoken no logs nothing', size() === z && !$('tray').hidden, rep());
+fake([{ error: 'not-allowed' }]); $('i_feed').click(); await wait(80); ok('blocked mic keeps the question', rep().includes('eat just now?') && rep().includes('Tap an answer'), rep()); tap('3 oz'); tap('Yes, now'); ok('tapped amount logs', size() === z + 1 && st().log.at(-1).amount === 3, rep());
+localStorage.setItem(K, keep); await open();
+$('log').querySelector('.item').click(); $('e_amount').value = '6'; $('editF').requestSubmit(); await wait(30); ok('edit saved', st().log.some(e => e.amount === 6), $('editF').textContent);
+$('log').querySelector('.item').click(); [...$('editF').querySelectorAll('button')].find(b => b.textContent === 'Delete').click(); ok('delete works', st().log.length === c + 1);
+ok('fits 375 wide', f.contentDocument.documentElement.scrollWidth <= 375, f.contentDocument.documentElement.scrollWidth);
+localStorage.removeItem(K); sum.textContent = bad ? bad + ' of ' + n + ' failed' : 'All ' + n + ' passed';
+</script>
