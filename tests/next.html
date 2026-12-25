@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Next time checks</title><iframe id="f" style="width:360px;height:760px"></iframe><h1 id="sum">Running</h1><ol id="out"></ol><script type="module">
+// Next feed, nap and dose times, in their own test storage so this can run beside e2e.html.
+const f = document.getElementById('f'), K = 'babylog-test2', M = 6e4, H = 36e5, wait = ms => new Promise(r => setTimeout(r, ms)); let n = 0, bad = 0;
+const ok = (name, c, i = '') => { n++; if (!c) bad++; out.append(Object.assign(document.createElement('li'), { textContent: (c ? 'pass ' : 'FAIL ') + name + (c ? '' : ' :: ' + i) })); };
+const $ = id => f.contentDocument.getElementById(id), now = () => $('now').textContent, rep = () => $('reply').textContent, clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const open = async (log, cfg = {}) => { localStorage.setItem(K, JSON.stringify({ log, cfg })); f.src = 'about:blank'; await wait(50); f.src = '../index.html?test2'; await new Promise(r => f.onload = r); await wait(50); };
+const type = async s => { $('say').value = s; $('typed').requestSubmit(); await wait(20); };
+const T = Date.now(), feed = { id: 'a', type: 'feed', at: T - 2 * H, amount: 4, unit: 'oz' }, nap = { id: 'b', type: 'sleep', at: T - 2 * H, end: T - 20 * M };
+await open([]); ok('empty', now().includes('Not yet')); await type('when should she eat next'); ok('nothing to go on', rep().includes('Log a feed first'), rep());
+await open([feed, nap]); ok('next feed time', now().includes('Next feed' + clock(T + H)) && now().includes('in 1 h'), now()); ok('next nap time', now().includes('Next nap' + clock(T + 40 * M)) && now().includes('in 40 min'), now());
+ok('fits 360 wide', f.contentDocument.documentElement.scrollWidth <= 360);
+await type('when should she eat next'); ok('asks next feed', rep().includes('Next feed around ' + clock(T + H)), rep()); await type("when's the next nap"); ok('asks next nap', rep().includes('Next nap around ' + clock(T + 40 * M)), rep());
+await type("what's next"); ok('asks for both', rep().includes('Next feed') && rep().includes('Next nap'), rep());
+$('openSet').click(); $('feedH').value = '1.5'; $('feedH').dispatchEvent(new Event('input', { bubbles: true })); ok('overdue feed stands out', now().includes('due 30 min ago') && $('now').querySelector('.due'), now()); $('napM').value = ''; $('setDone').click(); ok('blank turns nap off', now().includes('Awake20 min'), now());
+await type('she ate 3 ounces'); ok('reply gives next feed', rep().includes('Next feed around'), rep());
+await open([feed, { ...nap, end: undefined }]); ok('no nap time while asleep', now().includes('Asleep2 h') && !now().includes('Next nap'), now()); await type('she woke up'); ok('waking gives next nap', rep().includes('Next nap around') && now().includes('in 1 h'), rep());
+await open([{ id: 'm', type: 'med', at: T - 2 * H, med: 'Apoquel' }], { meds: [{ name: 'Apoquel', hours: 12 }] }); await type('when is the dog medicine due'); ok('asks next dose', rep().includes('Apoquel is due at ' + clock(T + 10 * H)), rep());
+await open([0, 1, 2, 3, 4].map(i => ({ id: 'f' + i, type: 'feed', at: T - i * 2.5 * H }))); $('openSet').click(); ok('usual gap hint', $('usual').textContent.includes('about every 2 h 30 m'), $('usual').textContent);
+localStorage.removeItem(K); sum.textContent = bad ? bad + ' of ' + n + ' failed' : 'All ' + n + ' passed';
+</script>

@@ -16,7 +16,7 @@ button{min-height:46px;border:0;border-radius:23px;background:var(--up);padding:
 button.main{background:var(--hot);color:#2b1018;font-weight:650}button.plain{background:none;color:var(--soft);padding-inline:10px;text-decoration:underline;text-underline-offset:3px}
 :focus-visible{outline:3px solid var(--hot);outline-offset:3px}
 #now{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0 0}
-#now div{display:flex;flex-direction:column}#now dt{color:var(--soft);font-size:14px}#now dd{margin:0}#now dd b{display:block;font-size:20px;line-height:1.2;font-weight:650}#now small{font-size:13px;color:var(--soft)}#now .due b{color:var(--hot)}
+#now div{display:flex;flex-direction:column}#now dt{color:var(--soft);font-size:14px}#now dd{margin:0}#now dd b{display:block;font-size:20px;line-height:1.2;font-weight:650}#now small{display:block;font-size:13px;color:var(--soft)}#now .due b{color:var(--hot)}
 dl{margin:0}
 #scene{display:block;width:100%;max-height:43vh;margin:8px auto 0;overflow:visible;--skin:#d9a27c;--shade:#c48a65}
 #scene text{fill:var(--moon);font:700 20px ui-rounded,system-ui,sans-serif}
@@ -81,7 +81,7 @@ label.tick{display:flex;gap:12px;align-items:center;color:var(--ink);font-size:1
 <dialog id="edit" aria-labelledby="editT"><form method="dialog" id="editF"></form></dialog>
 <dialog id="set" aria-labelledby="setT"><h2 id="setT">Settings</h2>
 <label>Baby's name<input id="babyN" autocomplete="off"></label><label>Dog's name<input id="dogN" autocomplete="off"></label>
-<label>Baby's skin tone<select id="toneS"><option value="0">Light</option><option value="1">Light medium</option><option value="2">Medium</option><option value="3">Medium dark</option><option value="4">Dark</option></select></label><h3>Dog's medicines</h3><p class="sum">Copy the hours from the vet's label. Leave hours blank for "as needed".</p><div id="meds"></div><button id="addMed">Add a medicine</button>
+<label>Baby's skin tone<select id="toneS"><option value="0">Light</option><option value="1">Light medium</option><option value="2">Medium</option><option value="3">Medium dark</option><option value="4">Dark</option></select></label><h3>Next feed and nap</h3><label>Hours between feeds<input id="feedH" type="number" min="0" step="any" inputmode="decimal"></label><label>Minutes awake before a nap<input id="napM" type="number" min="0" step="any" inputmode="numeric"></label><p class="sum" id="usual"></p><p class="sum">These times are only a guide. Feed sooner if your baby seems hungry, and use your pediatrician's numbers if they gave you some. Leave a box blank to turn it off.</p><h3>Dog's medicines</h3><p class="sum">Copy the hours from the vet's label. Leave hours blank for "as needed".</p><div id="meds"></div><button id="addMed">Add a medicine</button>
 <label>Usual measure<select id="unitS"><option value="oz">Ounces</option><option value="ml">Millilitres</option></select></label>
 <label class="tick"><input type="checkbox" id="aloud">Speak replies out loud</label>
 <label class="tick"><input type="checkbox" id="hands">Hands-free: keep listening while the app is open</label>
@@ -90,4 +90,4 @@ label.tick{display:flex;gap:12px;align-items:center;color:var(--ink);font-size:1
 <p class="sum">Then say "Hey Siri, Baby log" and tell it what happened. The phone needs to be unlocked. Keep using this in Safari: a Home Screen copy keeps a separate history.</p><button id="copy">Copy address</button>
 <h3>Where this is kept</h3><p class="sum">The history lives only in this browser on this phone. Clearing Safari's data erases it, so save a copy now and then. Your browser may send speech to Apple or Google to turn it into words.</p><button id="save">Save a copy (spreadsheet)</button>
 <div class="row end"><button class="main" id="setDone">Done</button></div></dialog>
-<script src="parser.js?v=3"></script><script src="app.js?v=3"></script></body></html>
+<script src="parser.js?v=4"></script><script src="app.js?v=4"></script></body></html>

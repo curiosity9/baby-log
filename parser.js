@@ -125,8 +125,8 @@
     if (/^(please )?(undo|delete that|scratch that|never ?mind|cancel that)\b/.test(t)) return { undo: true };
     if (/^(when|when's|did|has|have|how|what|what's|is|was|does)\b/.test(t) || /\?\s*$/.test(raw)) {
       const k = kind(t, cfg);
-      const about = k === 'wake' ? 'sleep' : k;
-      return { ask: about, total: /\bhow (much|many|long)\b/.test(t) && /\b(today|so far)\b/.test(t) };
+      const about = k === 'wake' || (!k && /\bwake\b/.test(t)) ? 'sleep' : k;
+      return { ask: about, next: /\b(next|due|should|again|need|needs)\b/.test(t), total: /\bhow (much|many|long)\b/.test(t) && /\b(today|so far)\b/.test(t) };
     }
     const parts = [];
     for (const p of t.split(/ (?:and then|and|then|,|but) /)) {

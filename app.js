@@ -1,7 +1,7 @@
 {
-const $ = id => document.getElementById(id), KEY = location.search === '?test' ? 'babylog-test' : 'babylog-v1', MIN = 60000, HOUR = 60 * MIN;
+const $ = id => document.getElementById(id), KEY = /^\?test\d?$/.test(location.search) ? 'babylog-' + location.search.slice(1) : 'babylog-v1', MIN = 60000, HOUR = 60 * MIN;
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
-const fresh = () => ({ log: [], cfg: { baby: '', dog: '', meds: [], unit: 'oz', aloud: false, tone: 2 } });
+const fresh = () => ({ log: [], cfg: { baby: '', dog: '', meds: [], unit: 'oz', aloud: false, tone: 2, feedH: 3, napM: 60 } });
 let S = fresh(), days = 7, undo = null;
 
 function load() { try { const x = JSON.parse(localStorage.getItem(KEY)); S = x && Array.isArray(x.log) ? { log: x.log, cfg: { ...fresh().cfg, ...x.cfg } } : fresh(); } catch { $('bad').hidden = false; } }
@@ -18,13 +18,32 @@ const detail = e => e.type === 'feed' ? ['Ate', e.amount && e.amount + ' ' + e.u
 
 function due(m) { const l = last('med', m.name); return l && m.hours ? l.at + m.hours * HOUR : null; }
 
+// Next times come from the last entry plus the gaps in Settings. Blank or 0 there turns one off.
+const nextFeed = () => { const f = last('feed'); return f && S.cfg.feedH > 0 ? f.at + S.cfg.feedH * HOUR : null; };
+const nextNap = () => { const s = last('sleep'); return s && s.end && S.cfg.napM > 0 ? s.end + S.cfg.napM * MIN : null; };
+const nextMed = () => S.cfg.meds.map(m => ({ name: m.name, at: due(m) })).filter(x => x.at).sort((a, b) => a.at - b.at)[0];
+const until = (t, now) => t > now ? 'in ' + span(t - now) : now - t < MIN ? 'due now' : 'due ' + span(now - t) + ' ago';
+
 function drawNow() {
-  const now = Date.now(), f = last('feed'), s = last('sleep'), cells = [];
-  cells.push(['Last ate', f ? span(now - f.at) + ' ago' : 'Not yet', f ? [when(f.at), f.amount && f.amount + ' ' + f.unit].filter(Boolean).join(', ') : '']);
-  cells.push(!s ? ['Sleep', 'Not yet', ''] : s.end ? ['Awake', span(now - s.end), 'since ' + when(s.end)] : ['Asleep', span(now - s.at), 'since ' + when(s.at)]);
-  const next = S.cfg.meds.map(m => ({ m, d: due(m) })).filter(x => x.d).sort((a, b) => a.d - b.d)[0], l = last('med');
-  cells.push(next ? [next.m.name, next.d <= now ? 'Due now' : 'in ' + span(next.d - now), (next.d <= now ? 'since ' : 'at ') + time(next.d), next.d <= now] : ["Dog's medicine", l ? span(now - l.at) + ' ago' : 'Not yet', l ? l.med : '']);
-  $('now').replaceChildren(...cells.map(c => el('div', { className: c[3] ? 'due' : '' }, el('dt', { textContent: c[0] }), el('dd', {}, el('b', { textContent: c[1] }), el('small', { textContent: c[2] })))));
+  const now = Date.now(), f = last('feed'), s = last('sleep'), l = last('med'), nf = nextFeed(), nn = nextNap(), nm = nextMed(), cells = [];
+  const ate = f && ['ate ' + when(f.at), f.amount && f.amount + '\u00a0' + f.unit].filter(Boolean).join(', ');
+  cells.push(nf ? ['Next feed', time(nf), [until(nf, now), ate], nf <= now] : ['Last ate', f ? span(now - f.at) + ' ago' : 'Not yet', [ate]]);
+  cells.push(!s ? ['Sleep', 'Not yet', []] : !s.end ? ['Asleep', span(now - s.at), ['since ' + when(s.at)]] : nn ? ['Next nap', time(nn), [until(nn, now), 'awake ' + span(now - s.end)], nn <= now] : ['Awake', span(now - s.end), ['since ' + when(s.end)]]);
+  cells.push(nm ? [nm.name, time(nm.at), [until(nm.at, now)], nm.at <= now] : ["Dog's medicine", l ? span(now - l.at) + ' ago' : 'Not yet', [l && l.med]]);
+  $('now').replaceChildren(...cells.map(c => el('div', { className: c[3] ? 'due' : '' }, el('dt', { textContent: c[0] }), el('dd', {}, el('b', { textContent: c[1] }), ...c[2].filter(Boolean).map(t => el('small', { textContent: t }))))));
+}
+function nextLine(k) {
+  const now = Date.now(), nf = nextFeed(), nn = nextNap(), nm = nextMed(), line = (what, t) => what + ' around ' + time(t) + ', ' + until(t, now) + '.';
+  if (k === 'feed') return nf ? line('Next feed', nf) : last('feed') ? 'Set the hours between feeds in Settings.' : 'Log a feed first, then I can work out the next one.';
+  if (k === 'sleep') return openSleep() ? baby() + ' is asleep now. Once you log waking up, I can work out the next nap.' : nn ? line('Next nap', nn) : last('sleep') ? 'Set the minutes awake before a nap in Settings.' : 'Log a sleep and waking up first, then I can work out the next nap.';
+  return nm ? nm.name + (nm.at > now ? ' is due at ' + time(nm.at) + ', ' : ': ') + until(nm.at, now) + '.' : "Add the dog's medicine and its hours in Settings, then log a dose.";
+}
+// Her usual gap over the last 3 days, shown in Settings as a hint. The middle value, so one odd gap doesn't skew it.
+function usual(pairs) { const g = pairs.filter(([a, b]) => a > Date.now() - 72 * HOUR && b - a > 15 * MIN && b - a < 8 * HOUR).map(([a, b]) => b - a).sort((a, b) => a - b); return g.length >= 4 ? span(g[Math.floor(g.length / 2)]) : null; }
+function hints() {
+  const f = S.log.filter(e => e.type === 'feed').sort((a, b) => a.at - b.at), s = S.log.filter(e => e.type === 'sleep').sort((a, b) => a.at - b.at);
+  const uf = usual(f.slice(1).map((e, i) => [f[i].at, e.at])), us = usual(s.slice(1).map((e, i) => [s[i].end || e.at, e.at]));
+  return [uf && 'Lately she has fed about every ' + uf + '.', us && 'Lately she has been awake about ' + us + ' between sleeps.'].filter(Boolean).join(' ').replace(/she has/g, (S.cfg.baby || 'your baby') + ' has');
 }
 function draw() {
   $('title').textContent = S.cfg.baby ? S.cfg.baby + "'s log" : 'Baby log';
@@ -77,6 +96,8 @@ function apply(actions, notes = []) {
     S.log.push(e); touched = e; said.push(detail(e).replace(/^Ate/, baby() + ' ate').replace(/^(Slept|Fell)/, x => baby() + ' ' + x.toLowerCase()) + ' at ' + when(e.at));
   }
   if (touched) { if (!save()) { S.log = before; return reply([], [], ['That was not saved.']); } undo = before; navigator.storage?.persist?.().catch(() => {}); }
+  if (touched && actions.some(a => a.type === 'feed') && nextFeed() > Date.now()) said.push('Next feed around ' + time(nextFeed()));
+  if (touched && actions.some(a => a.type === 'wake' || a.end) && nextNap() > Date.now()) said.push('Next nap around ' + time(nextNap()));
   draw(); if (touched) play(touched.type);
   const b = []; if (touched) b.push(['Undo', doUndo], ['Change it', () => edit(touched)]); if (fix) b.push(['Add that sleep', () => edit(fix)]);
   reply(said, b, warn);
@@ -172,6 +193,7 @@ function hear(raw) {
 }
 function answer(r, now) {
   const today = S.log.filter(e => new Date(e.at).toDateString() === new Date().toDateString());
+  if (r.next && (r.ask === null || ['feed', 'sleep', 'med'].includes(r.ask))) return reply(r.ask ? [nextLine(r.ask)] : [nextLine('feed'), nextLine('sleep'), ...(nextMed() ? [nextLine('med')] : [])]);
   if (r.total && r.ask !== 'med') return reply(['Today: ' + total(today) + '.']);
   if (r.ask === 'feed') { const f = last('feed'); return reply([f ? detail(f).replace('Ate', baby() + ' ate') + ' at ' + when(f.at) + ', ' + span(now - f.at) + ' ago.' : 'No feeds logged yet.']); }
   if (r.ask === 'sleep') { const s = last('sleep'); return reply([!s ? 'No sleep logged yet.' : s.end ? baby() + ' has been awake ' + span(now - s.end) + ', since ' + when(s.end) + '.' : baby() + ' has been asleep ' + span(now - s.at) + ', since ' + when(s.at) + '.']); }
@@ -260,10 +282,10 @@ function edit(e) {
 
 // Settings
 const medRow = m => { const r = el('div', { className: 'med' }, el('input', { value: m.name, placeholder: 'Name', ariaLabel: 'Medicine name' }), el('input', { value: m.hours || '', type: 'number', min: 0, step: 'any', inputMode: 'decimal', placeholder: 'Hours', ariaLabel: 'Hours between doses' })); r.append(el('button', { textContent: '×', ariaLabel: 'Remove medicine', onclick: () => { r.remove(); saveSet(); } })); return r; };
-$('openSet').onclick = () => { load(); $('babyN').value = S.cfg.baby; $('dogN').value = S.cfg.dog; $('unitS').value = S.cfg.unit; $('toneS').value = S.cfg.tone; $('aloud').checked = S.cfg.aloud; $('meds').replaceChildren(...S.cfg.meds.map(medRow)); $('siri').textContent = location.href.split(/[?#]/)[0] + '#say='; $('set').showModal(); };
+$('openSet').onclick = () => { load(); $('babyN').value = S.cfg.baby; $('dogN').value = S.cfg.dog; $('unitS').value = S.cfg.unit; $('toneS').value = S.cfg.tone; $('feedH').value = S.cfg.feedH || ''; $('napM').value = S.cfg.napM || ''; $('usual').textContent = hints(); $('aloud').checked = S.cfg.aloud; $('meds').replaceChildren(...S.cfg.meds.map(medRow)); $('siri').textContent = location.href.split(/[?#]/)[0] + '#say='; $('set').showModal(); };
 $('addMed').onclick = () => { $('meds').append(medRow({ name: '' })); $('meds').lastChild.firstChild.focus(); };
 $('setDone').onclick = () => { saveSet(); $('set').close(); };
-function saveSet() { load(); S.cfg = { baby: $('babyN').value.trim(), dog: $('dogN').value.trim(), unit: $('unitS').value, tone: +$('toneS').value, aloud: $('aloud').checked, meds: [...$('meds').children].map(r => ({ name: r.children[0].value.trim(), hours: +r.children[1].value || 0 })).filter(m => m.name) }; save(); draw(); }
+function saveSet() { load(); S.cfg = { baby: $('babyN').value.trim(), dog: $('dogN').value.trim(), unit: $('unitS').value, tone: +$('toneS').value, feedH: +$('feedH').value || 0, napM: +$('napM').value || 0, aloud: $('aloud').checked, meds: [...$('meds').children].map(r => ({ name: r.children[0].value.trim(), hours: +r.children[1].value || 0 })).filter(m => m.name) }; save(); draw(); }
 $('set').addEventListener('input', saveSet);
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('siri').textContent); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Press and hold the address to copy'; } };
 $('save').onclick = () => {

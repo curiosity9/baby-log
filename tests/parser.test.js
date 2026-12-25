@@ -50,3 +50,6 @@ for (const [s, type, want] of [
   ['yes 4 ounces', 'feed', 'feed 25 15:40 4oz'], ['left side', 'feed', 'feed 25 15:40 left'], ['gave the dog his pill', 'feed', 'other'],
   ['she fell asleep at 3', 'sleep', 'sleep 25 15:00'], ['what a day', 'feed', 'unclear'], ['', 'feed', 'unclear']
 ]) test('answer ' + type + ': ' + s, () => assert.equal(ans(s, type), want));
+
+for (const [s, k, n] of [['when should she eat next', 'feed', true], ["when's the next nap", 'sleep', true], ['when is the next feeding', 'feed', true], ['when is the dog medicine due', 'med', true], ["what's next", null, true], ['when did she last eat', 'feed', false], ['when did she wake up', 'sleep', false]])
+  test('question: ' + s, () => { const r = parse(s, cfg, now); assert.equal(r.ask, k); assert.equal(r.next, n); assert.equal(r.actions, undefined); });
