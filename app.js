@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id), KEY = /^\?test\d?$/.test(location.search) ? 'babylog-' + location.search.slice(1) : 'babylog-v1', MIN = 60000, HOUR = 60 * MIN;
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
-const fresh = () => ({ log: [], cfg: { baby: '', dog: '', meds: [], unit: 'oz', aloud: false, tone: 2, feedH: 3, napM: 60 } });
+const fresh = () => ({ log: [], cfg: { baby: '', dog: '', meds: [], unit: 'oz', aloud: false, tone: 2, feedH: 3, napM: 60, cry: true } });
 let S = fresh(), days = 7, undo = null;
 
 function load() { try { const x = JSON.parse(localStorage.getItem(KEY)); S = x && Array.isArray(x.log) ? { log: x.log, cfg: { ...fresh().cfg, ...x.cfg } } : fresh(); } catch { $('bad').hidden = false; } }
@@ -25,6 +25,7 @@ const nextMed = () => S.cfg.meds.map(m => ({ name: m.name, at: due(m) })).filter
 const until = (t, now) => t > now ? 'in ' + span(t - now) : now - t < MIN ? 'due now' : 'due ' + span(now - t) + ' ago';
 
 function drawNow() {
+  drawMood();
   const now = Date.now(), f = last('feed'), s = last('sleep'), l = last('med'), nf = nextFeed(), nn = nextNap(), nm = nextMed(), cells = [];
   const ate = f && ['ate ' + when(f.at), f.amount && f.amount + '\u00a0' + f.unit].filter(Boolean).join(', ');
   cells.push(nf ? ['Next feed', time(nf), [until(nf, now), ate], nf <= now] : ['Last ate', f ? span(now - f.at) + ' ago' : 'Not yet', [ate]]);
@@ -95,6 +96,7 @@ function apply(actions, notes = []) {
     const e = { id: newId(), ...a }; if (e.amount && !e.unit) e.unit = S.cfg.unit;
     S.log.push(e); touched = e; said.push(detail(e).replace(/^Ate/, baby() + ' ate').replace(/^(Slept|Fell)/, x => baby() + ' ' + x.toLowerCase()) + ' at ' + when(e.at));
   }
+  if (touched && touched.type !== 'med') told = null;
   if (touched) { if (!save()) { S.log = before; return reply([], [], ['That was not saved.']); } undo = before; navigator.storage?.persist?.().catch(() => {}); }
   if (touched && actions.some(a => a.type === 'feed') && nextFeed() > Date.now()) said.push('Next feed around ' + time(nextFeed()));
   if (touched && actions.some(a => a.type === 'wake' || a.end) && nextNap() > Date.now()) said.push('Next nap around ' + time(nextNap()));
@@ -120,11 +122,50 @@ function drawScene() {
   sc.classList.toggle('asleep', pending ? pending.type === 'sleep' || (asleep && pending.type !== 'wake') : asleep);
   sc.classList.toggle('eat', pending?.type === 'feed'); sc.classList.toggle('dog', pending?.type === 'med');
   $('sceneT').textContent = cap(who()) + (asleep ? ', asleep,' : ', awake,') + ' beside ' + dog();
-  $('tray').hidden = !!pending; if (pending) return;
+  drawMood(); $('tray').hidden = !!pending; if (pending) return;
   const want = ['feed', asleep ? 'wake' : 'sleep', 'med'].join(); if ($('tray').dataset.now === want) return;
   $('tray').dataset.now = want; const names = { feed: 'Bottle', sleep: 'Blanket', wake: 'Wake up', med: 'Dog medicine' };
   $('tray').replaceChildren(...want.split(',').map(type => { const b = el('button', { id: 'i_' + type }, svg(ICON[type]), el('span', { textContent: names[type] })); drag(b, type); return b; }));
 }
+// Her mood is a guess from the times, unless someone just said how she is (told).
+let told = null;
+function mood() {
+  const now = Date.now(), nf = nextFeed(), nn = nextNap(), fed = nf ? now - nf : -Infinity, nap = nn ? now - nn : -Infinity;
+  if (openSleep()) return { m: 'asleep' };
+  if (told && now < told.until) return { m: told.m, want: told.m === 'hungry' ? 'feed' : told.m === 'tired' ? 'nap' : told.m === 'cry' && Math.max(fed, nap) > -15 * MIN ? (fed >= nap ? 'feed' : 'nap') : '' };
+  const newest = Math.max(0, ...S.log.filter(e => e.type !== 'med').map(e => e.end || e.at));
+  if (now - newest > 8 * HOUR) return { m: 'play' }; // nobody has logged for a while, so don't guess
+  if (S.cfg.cry && fed >= 15 * MIN) return { m: 'cry', want: 'feed' };
+  if (S.cfg.cry && nap >= 30 * MIN) return { m: 'cry', want: 'nap' };
+  if (fed >= -10 * MIN) return { m: 'hungry', want: 'feed' };
+  if (nap >= -15 * MIN) return { m: 'tired', want: 'nap' };
+  return { m: 'play' };
+}
+function drawMood() {
+  const { m, want } = mood(), sc = $('scene'), b = who();
+  sc.dataset.mood = m; if (want) sc.dataset.want = want; else delete sc.dataset.want;
+  const text = pending ? '' : { cry: want === 'feed' ? cap(b) + ' may be crying for a feed' : want === 'nap' ? cap(b) + ' may be crying for a nap' : cap(b) + ' is crying', hungry: cap(b) + ' may be getting hungry', tired: cap(b) + ' may be getting sleepy' }[m] || '';
+  if ($('mood').textContent !== text) $('mood').textContent = text; $('mood').hidden = !text;
+}
+// "She's crying" isn't an entry. Show it for 10 minutes and say what might help.
+function feel(raw) {
+  const t = BabyParser.normalize(raw), m = /\b(cry|crying|cries|fussy|fussing|screaming|upset)\b/.test(t) ? 'cry' : /\b(tired|sleepy|yawning)\b/.test(t) ? 'tired' : /\b(hungry|starving)\b/.test(t) ? 'hungry' : /\b(happy|playing|smiling|laughing|calm)\b/.test(t) ? 'play' : null;
+  if (!m) return false;
+  if (/\b(not|isn't|stopped|no longer|wasn't)\b/.test(t)) { told = { m: 'play', until: Date.now() + 10 * MIN }; drawMood(); reply(['Glad to hear it.']); return true; }
+  if (openSleep()) { ask('wake', { note: baby() + ' is down as asleep. If that changed, say "yes" or when.' }); return true; }
+  told = { m, until: Date.now() + 10 * MIN }; drawMood(); comfort(m); return true;
+}
+function comfort(m) {
+  if (m === 'play') return reply(['Lovely.']);
+  const f = last('feed'), s = last('sleep'), now = Date.now(), lines = [];
+  if (f && m !== 'tired') lines.push('Last ate ' + span(now - f.at) + ' ago.'); if (s?.end && m !== 'hungry') lines.push('Awake for ' + span(now - s.end) + '.');
+  reply(lines.length ? lines : ['Nothing is logged yet, so I have no times to go on.'], [...(m !== 'tired' ? [['Feed', () => ask('feed')]] : []), ...(m !== 'hungry' ? [['Nap', () => ask('sleep')]] : [])]);
+}
+let giggleT;
+$('babyT').addEventListener('click', () => {
+  if (pending || openSleep()) return; const m = mood().m; if (m === 'cry') return comfort('cry');
+  const c = $('scene').classList; c.add('happy'); clearTimeout(giggleT); giggleT = setTimeout(() => c.remove('happy'), 1700);
+});
 function play(type) {
   clearTimeout(playT); const c = $('scene').classList; c.remove('happy');
   const c1 = type === 'feed' ? 'eat' : type === 'med' ? 'dog' : null; if (!c1) return; c.add(c1);
@@ -185,6 +226,7 @@ const WHY = { not: "That sounded like something that hasn't happened, so I didn'
 function hear(raw) {
   load(); const now = Date.now(), r = BabyParser.parse(raw, S.cfg, now), heard = 'Heard: "' + raw + '"';
   if (r.undo) return doUndo();
+  if (!r.actions?.length && !r.choose && !r.ask && !r.next && !r.unsure?.some(u => u === 'dog' || u === 'babymed') && feel(raw)) return;
   if ('ask' in r) return answer(r, now);
   const notes = [...new Set(r.unsure)].map(u => WHY[u]);
   if (r.actions.length) apply(r.actions, r.choose ? [...notes, "Which dog medicine? Tap Dog's medicine to add it."] : notes);
@@ -282,10 +324,10 @@ function edit(e) {
 
 // Settings
 const medRow = m => { const r = el('div', { className: 'med' }, el('input', { value: m.name, placeholder: 'Name', ariaLabel: 'Medicine name' }), el('input', { value: m.hours || '', type: 'number', min: 0, step: 'any', inputMode: 'decimal', placeholder: 'Hours', ariaLabel: 'Hours between doses' })); r.append(el('button', { textContent: '×', ariaLabel: 'Remove medicine', onclick: () => { r.remove(); saveSet(); } })); return r; };
-$('openSet').onclick = () => { load(); $('babyN').value = S.cfg.baby; $('dogN').value = S.cfg.dog; $('unitS').value = S.cfg.unit; $('toneS').value = S.cfg.tone; $('feedH').value = S.cfg.feedH || ''; $('napM').value = S.cfg.napM || ''; $('usual').textContent = hints(); $('aloud').checked = S.cfg.aloud; $('meds').replaceChildren(...S.cfg.meds.map(medRow)); $('siri').textContent = location.href.split(/[?#]/)[0] + '#say='; $('set').showModal(); };
+$('openSet').onclick = () => { load(); $('babyN').value = S.cfg.baby; $('dogN').value = S.cfg.dog; $('unitS').value = S.cfg.unit; $('toneS').value = S.cfg.tone; $('feedH').value = S.cfg.feedH || ''; $('napM').value = S.cfg.napM || ''; $('usual').textContent = hints(); $('aloud').checked = S.cfg.aloud; $('cry').checked = S.cfg.cry; $('meds').replaceChildren(...S.cfg.meds.map(medRow)); $('siri').textContent = location.href.split(/[?#]/)[0] + '#say='; $('set').showModal(); };
 $('addMed').onclick = () => { $('meds').append(medRow({ name: '' })); $('meds').lastChild.firstChild.focus(); };
 $('setDone').onclick = () => { saveSet(); $('set').close(); };
-function saveSet() { load(); S.cfg = { baby: $('babyN').value.trim(), dog: $('dogN').value.trim(), unit: $('unitS').value, tone: +$('toneS').value, feedH: +$('feedH').value || 0, napM: +$('napM').value || 0, aloud: $('aloud').checked, meds: [...$('meds').children].map(r => ({ name: r.children[0].value.trim(), hours: +r.children[1].value || 0 })).filter(m => m.name) }; save(); draw(); }
+function saveSet() { load(); S.cfg = { baby: $('babyN').value.trim(), dog: $('dogN').value.trim(), unit: $('unitS').value, tone: +$('toneS').value, feedH: +$('feedH').value || 0, napM: +$('napM').value || 0, aloud: $('aloud').checked, cry: $('cry').checked, meds: [...$('meds').children].map(r => ({ name: r.children[0].value.trim(), hours: +r.children[1].value || 0 })).filter(m => m.name) }; save(); draw(); }
 $('set').addEventListener('input', saveSet);
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('siri').textContent); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Press and hold the address to copy'; } };
 $('save').onclick = () => {

@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Mood checks</title><iframe id="f" style="width:360px;height:760px"></iframe><h1 id="sum">Running</h1><ol id="out"></ol><script type="module">
+const f = document.getElementById('f'), K = 'babylog-test4', M = 6e4, H = 36e5, wait = ms => new Promise(r => setTimeout(r, ms)); let n = 0, bad = 0;
+const ok = (name, c, i = '') => { n++; if (!c) bad++; out.append(Object.assign(document.createElement('li'), { textContent: (c ? 'pass ' : 'FAIL ') + name + (c ? '' : ' :: ' + i) })); };
+const $ = id => f.contentDocument.getElementById(id), rep = () => $('reply').textContent, size = () => JSON.parse(localStorage.getItem(K)).log.length;
+const seen = q => +f.contentWindow.getComputedStyle($('scene').querySelector(q)).opacity > 0, m = () => $('scene').dataset.mood + ' ' + ($('scene').dataset.want || '');
+const open = async (fedAgo, awake, cfg = {}, end = true) => { const T = Date.now(), log = []; if (fedAgo) log.push({ id: 'a', type: 'feed', at: T - fedAgo * M }); if (awake) log.push({ id: 'b', type: 'sleep', at: T - awake * M - H, ...(end && { end: T - awake * M }) }); localStorage.setItem(K, JSON.stringify({ log, cfg })); f.src = 'about:blank'; await wait(50); f.src = '../index.html?test4'; await new Promise(r => f.onload = r); await wait(50); };
+const type = async s => { $('say').value = s; $('typed').requestSubmit(); await wait(20); };
+await open(); ok('plays when nothing logged', m() === 'play ' && !seen('.wail'), m());
+await open(30, 10); ok('plays when content', m() === 'play ' && $('mood').hidden, m());
+await open(30, 50); ok('sleepy near nap', m() === 'tired nap' && seen('.lids') && $('mood').textContent.includes('sleepy'), m());
+await open(175, 10); ok('hungry near feed', m() === 'hungry feed' && seen('.lick') && seen('#moodbottle') && !seen('#moodmoon'), m());
+await open(200, 10); ok('cries for late feed', m() === 'cry feed' && seen('.wail') && !seen('.open') && !seen('.plain') && seen('.dworry'), m()); ok('fits 360 wide', f.contentDocument.documentElement.scrollWidth <= 360);
+f.contentWindow.SpeechRecognition = f.contentWindow.webkitSpeechRecognition = class { start() {} stop() {} abort() {} }; $('i_feed').click(); ok('bottle stops crying face', !seen('.wail') && seen('#milk')); [...$('reply').querySelectorAll('button')].find(b => b.textContent === 'Yes, now').click(); ok('feeding calms her', m() === 'play ', m());
+await open(30, 95); ok('cries for late nap', m() === 'cry nap' && seen('#moodmoon'), m());
+await open(200, 10, { cry: false }); ok('crying can be turned off', m() === 'hungry feed', m()); $('openSet').click(); ok('setting shown as off', !$('cry').checked);
+await open(200, 30, {}, false); ok('sleeping baby never cries', !seen('.wail') && seen('.shut') && seen('.dshut'), m());
+await open(700, 600); ok('old log does not cry', m() === 'play ', m());
+await open(30, 10); const c = size(); await type("she's crying"); ok('said crying shows, not logged', m().startsWith('cry') && size() === c && rep().includes('Last ate 30 min ago'), m() + rep()); await type('she stopped crying'); ok('stopped crying', m() === 'play ', m());
+await type("she's tired"); ok('said tired', m() === 'tired nap', m()); await type('she was crying so I fed her 3 ounces'); ok('crying plus feed logs feed', size() === c + 1 && m() === 'play ', m() + rep());
+localStorage.removeItem(K); sum.textContent = bad ? bad + ' of ' + n + ' failed' : 'All ' + n + ' passed';
+</script>
