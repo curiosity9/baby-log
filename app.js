@@ -182,34 +182,55 @@ function answer(r, now) {
 // Listening. One path for a tap and for hands-free; a pause ends the sentence, since iPhones may never mark it final.
 let rec = null, hands = false, speaking = null, blocked = false, speakT, lock = null, fails = 0;
 function mic() { const on = !!rec; $('mic').classList.toggle('on', on); $('micT').textContent = pending && on ? 'Listening: say "yes", or when' : pending ? 'Tap to answer out loud' : hands ? 'Say "Baby log", then what happened' : on ? 'Listening…' : 'Tap and say what happened'; }
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const NOT_SAFARI = IOS && /CriOS|FxiOS|EdgiOS|GSA|FBAN|FBAV|Instagram|DuckDuckGo/.test(navigator.userAgent);
+const TROUBLE = {
+  none: () => IOS ? "This browser can't listen. Open this page in Safari." : "This browser can't listen. Use Chrome.",
+  'not-allowed': () => 'The microphone is blocked. ' + (IOS ? "In Safari, tap the button beside the address, then Website Settings, and set Microphone to Allow. Then reload the page." : 'Tap the icon beside the address, allow the microphone, then reload the page.'),
+  'service-not-allowed': () => 'Your phone has speech turned off for this page. ' + (IOS ? 'Open the iPhone Settings app, then General, Keyboard, and turn on Enable Dictation. Then reload this page.' : 'Try Chrome, and allow the microphone.'),
+  'audio-capture': () => "The microphone isn't available. Another app or a call may be using it.",
+  network: () => 'Listening needs an internet connection.',
+  stuck: () => "Your phone didn't start listening." + (IOS ? ' Check that Enable Dictation is on in the iPhone Settings app, under General, Keyboard.' : ''),
+  silent: () => "I didn't hear anything. Tap and try again."
+};
+function trouble(code) {
+  const text = (NOT_SAFARI && code !== 'silent' && code !== 'network' ? 'Open this page in Safari, where listening works best. ' : '') + (TROUBLE[code] || TROUBLE.stuck)();
+  if (pending) return note('Tap an answer, or type it below. ' + text);
+  reply([], [['Talk with the keyboard instead', () => { $('say').focus(); reply(['Tap the small microphone on your keyboard, say what happened, then tap Log.']); }]], [text]);
+  if (code !== 'silent') $('reply').append(el('p', { className: 'sum', textContent: 'Problem code: ' + code }));
+}
 function listen() {
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!R) { hands = false; $('hands').checked = false; mic(); return reply([], [], ["This browser can't listen. Use Safari on iPhone or Chrome on Android, or type it below."]); }
+  if (!R) { hands = false; $('hands').checked = false; mic(); return trouble('none'); }
   if (rec || speaking) return;
-  const r = rec = new R(); let text = '', done = false, timer;
+  const r = rec = new R(); let text = '', done = false, timer, begun = false;
+  const watch = setTimeout(() => { if (!done && !begun && rec === r) { quiet(); mic(); if (hands) again(); trouble('stuck'); } }, 8000);
+  r.onstart = r.onaudiostart = () => { begun = true; };
   r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = hands;
   const finish = () => {
-    if (done) return; done = true; clearTimeout(timer); if (rec === r) rec = null;
+    if (done) return; done = true; clearTimeout(timer); clearTimeout(watch); if (rec === r) rec = null;
     try { r.abort(); } catch {}
-    if (hands) { const c = BabyParser.afterWake(text); if (c) hear(c); else if (pending && text) heardAnswer(text.trim()); } else if (pending) heardAnswer(text.trim()); else hear(text.trim());
+    if (hands) { const c = BabyParser.afterWake(text); if (c) hear(c); else if (pending && text) heardAnswer(text.trim()); } else if (!text.trim()) trouble('silent'); else if (pending) heardAnswer(text.trim()); else hear(text.trim());
     mic(); if (hands) again();
   };
-  r.dead = () => { done = true; clearTimeout(timer); };
-  r.onresult = ev => { if (speaking || done) return; fails = 0; text = [...ev.results].map(x => x[0].transcript).join(' ').replace(/\s+/g, ' '); if (pending) note(text); else if (!hands) $('reply').replaceChildren(el('p', { textContent: text })); clearTimeout(timer); timer = setTimeout(finish, 1500); };
+  r.dead = () => { done = true; clearTimeout(timer); clearTimeout(watch); };
+  r.finish = finish;
+  r.onresult = ev => { if (speaking || done) return; fails = 0; begun = true; text = [...ev.results].map(x => x[0].transcript).join(' ').replace(/\s+/g, ' '); if (pending) note(text); else if (!hands) $('reply').replaceChildren(el('p', { textContent: text })); clearTimeout(timer); timer = setTimeout(finish, 1500); };
   r.onerror = ev => {
-    if (done) return;
-    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed' || ev.error === 'audio-capture') { done = true; clearTimeout(timer); rec = null; stopHands(); if (pending) { blocked = true; note('Tap an answer. The microphone is blocked or needs a tap first.'); mic(); } else reply([], [], ["The microphone is blocked. Allow it for this site in your browser's settings, or type below."]); }
-    else if (ev.error === 'network') { done = true; clearTimeout(timer); rec = null; if (hands) again(); mic(); if (pending) note('Listening needs an internet connection. Tap an answer.'); else reply([], [], ['Listening needs an internet connection. You can type it below.']); }
+    if (done || ev.error === 'no-speech' || ev.error === 'aborted') return; // the end event follows these
+    r.dead(); if (rec === r) rec = null;
+    if (ev.error === 'network' && hands) again(); else if (ev.error !== 'network') { blocked = !!pending; stopHands(); }
+    mic(); trouble(ev.error);
   };
   r.onend = finish;
-  try { r.start(); } catch { rec = null; if (hands) again(); else if (!pending) reply([], [], ['Listening did not start. Tap again.']); }
+  try { r.start(); } catch { r.dead(); rec = null; if (hands) again(); else trouble('stuck'); }
   mic();
 }
 function again() { fails++; setTimeout(() => { if (hands && !document.hidden) listen(); }, Math.min(400 * fails, 8000)); }
 async function stay() { try { lock = await navigator.wakeLock?.request('screen'); } catch {} }
 function stopHands() { hands = false; $('hands').checked = false; lock?.release?.().catch(() => {}); lock = null; quiet(); mic(); }
 function quiet() { const r = rec; rec = null; if (r) { r.onend = r.onresult = r.onerror = null; r.dead?.(); try { r.abort(); } catch {} } }
-$('mic').onclick = () => { if (hands) { stopHands(); reply(['Hands-free is off.']); } else if (rec) rec.stop(); else { speaking = null; window.speechSynthesis?.cancel(); if (!pending) $('reply').replaceChildren(); listen(); } };
+$('mic').onclick = () => { if (hands) { stopHands(); reply(['Hands-free is off.']); } else if (rec) rec.finish(); else { blocked = false; if (speaking) { speaking = null; window.speechSynthesis.cancel(); } if (!pending) $('reply').replaceChildren(); listen(); } };
 $('hands').onchange = e => { if (e.target.checked) { quiet(); hands = true; fails = 0; stay(); listen(); } else stopHands(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; load(); draw(); if (hands) { stay(); if (!rec) listen(); } });
 

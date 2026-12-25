@@ -21,6 +21,9 @@ await speak('gave the dog his medicine'); ok('second dose warns', rep().includes
 const c = st().log.length; await speak("she didn't eat"); ok('negative not logged', st().log.length === c, rep());
 await type('when did she last eat'); ok('question answered, not logged', rep().includes('ate, 4 oz') && st().log.length === c, rep());
 fake([{ error: 'not-allowed' }]); $('mic').click(); await wait(80); ok('blocked mic explained', rep().includes('blocked') && !$('mic').classList.contains('on'), rep());
+fake([{ error: 'service-not-allowed' }]); $('mic').click(); await wait(80); ok('dictation off explained', rep().includes('speech turned off') && rep().includes('service-not-allowed') && rep().includes('Talk with the keyboard'), rep());
+fake([]); $('mic').click(); await wait(50); ok('shows listening', $('mic').classList.contains('on')); $('mic').click(); ok('second tap always stops', !$('mic').classList.contains('on') && rep().includes("didn't hear"), rep());
+$('mic').click(); await wait(8200); ok('silent phone is explained', !$('mic').classList.contains('on') && rep().includes("didn't start listening"), rep());
 await open('#say=' + encodeURIComponent('she ate 2 ounces')); ok('Siri link logs once', st().log.length === c + 1, rep()); ok('Siri link cleared', !f.contentWindow.location.hash);
 f.contentWindow.location.reload(); await wait(400); ok('refresh keeps history, no repeat', st().log.length === c + 1 && $('log').textContent.includes('Apoquel'));
 fake([{ say: 'she ate dinner at the table' }, { say: 'baby log she ate 5 ounces' }]); $('hands').checked = true; $('hands').onchange({ target: $('hands') }); await wait(4300);
